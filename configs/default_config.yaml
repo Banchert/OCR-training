@@ -1,0 +1,50 @@
+model:
+  name: "typhoon-ocr"
+  base_model: "Qwen/Qwen2-VL-2B-Instruct"
+  quantization: "4bit"
+  
+training:
+  learning_rate: 2.0e-4
+  batch_size: 4
+  num_epochs: 3
+  max_seq_length: 512
+  gradient_accumulation_steps: 1
+  warmup_steps: 10
+  save_steps: 100
+  eval_steps: 50
+  logging_steps: 10
+  
+lora:
+  rank: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: ["q_proj", "k_proj", "v_proj", "o_proj"]
+  
+optimization:
+  fp16: true
+  bf16: false
+  gradient_checkpointing: true
+  optim: "adamw_8bit"
+  max_grad_norm: 1.0
+  
+dataset:
+  train_split: 0.8
+  val_split: 0.1
+  test_split: 0.1
+  random_seed: 42
+  shuffle: true
+  
+augmentation:
+  enabled: false
+  rotation_range: 5
+  brightness_range: 0.2
+  contrast_range: 0.2
+  add_noise: false
+  perspective_transform: false
+
+checkpoint:
+  save_every_n_epochs: 1
+  save_every_n_steps: null
+  keep_last_n: 3
+  keep_best: true
+  save_optimizer_state: true

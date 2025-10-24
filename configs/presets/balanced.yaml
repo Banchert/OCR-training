@@ -1,0 +1,22 @@
+# Balanced Preset - Good balance between speed and quality
+model:
+  quantization: "4bit"
+  
+training:
+  learning_rate: 2.0e-4  # Standard learning rate
+  batch_size: 4  # Balanced batch size
+  num_epochs: 3  # Standard epochs
+  max_seq_length: 512  # Standard sequence length
+  gradient_accumulation_steps: 1
+  
+lora:
+  rank: 16  # Standard rank
+  alpha: 32
+  dropout: 0.05
+  
+optimization:
+  gradient_checkpointing: true
+  max_grad_norm: 1.0
+  
+augmentation:
+  enabled: false  # Disable for medium-large datasets

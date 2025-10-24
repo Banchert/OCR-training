@@ -1,0 +1,27 @@
+{
+  "experiment_name": "lao_ocr_20251008_115121",
+  "status": "failed",
+  "epoch": 0.9591280653950953,
+  "step": 22000,
+  "total_steps": 22938,
+  "progress_percent": 95.91071584270642,
+  "metrics": {
+    "train_loss": 0.0,
+    "eval_loss": 2.2671947479248047,
+    "learning_rate": 0.0
+  },
+  "config": {
+    "batch_size": 1,
+    "learning_rate": 1e-05,
+    "num_epochs": 1,
+    "max_steps": 22938,
+    "save_steps": 1000,
+    "logging_steps": 10
+  },
+  "checkpoint_path": "models\\lora_adapters\\lao_ocr_20251008_115121\\checkpoint-22000",
+  "last_updated": "2025-10-24T15:05:16.420352",
+  "can_resume": true,
+  "auto_detected": true,
+  "error_message": "can only join an iterable",
+  "failed_at": "2025-10-24T13:16:31.493604"
+}

@@ -1,0 +1,25 @@
+# Beginner Preset - Safe and slow, good for learning
+model:
+  quantization: "4bit"
+  
+training:
+  learning_rate: 1.0e-4  # Lower learning rate for stability
+  batch_size: 2  # Small batch size to avoid OOM
+  num_epochs: 5  # More epochs for small datasets
+  max_seq_length: 256  # Shorter sequences
+  gradient_accumulation_steps: 2  # Effective batch size = 4
+  
+lora:
+  rank: 8  # Smaller rank for faster training
+  alpha: 16
+  dropout: 0.1  # Higher dropout to prevent overfitting
+  
+optimization:
+  gradient_checkpointing: true
+  max_grad_norm: 0.5  # Stricter gradient clipping
+  
+augmentation:
+  enabled: true  # Enable augmentation for small datasets
+  rotation_range: 3
+  brightness_range: 0.1
+  contrast_range: 0.1

@@ -1,0 +1,25 @@
+{
+  "experiment_name": "lao_ocr_20251005_214543",
+  "status": "in_progress",
+  "epoch": 0.8719346049046321,
+  "step": 20000,
+  "total_steps": 22938,
+  "progress_percent": 87.19155985700584,
+  "metrics": {
+    "train_loss": 0.2212,
+    "eval_loss": 0.12316884845495224,
+    "learning_rate": 2.999908242309047e-05
+  },
+  "config": {
+    "batch_size": 1,
+    "learning_rate": 1e-05,
+    "num_epochs": 1,
+    "max_steps": 22938,
+    "save_steps": 1000,
+    "logging_steps": 10
+  },
+  "checkpoint_path": "models\\lora_adapters\\lao_ocr_20251005_214543\\checkpoint-20000",
+  "last_updated": "2025-10-08T11:51:08.740824",
+  "can_resume": true,
+  "auto_detected": true
+}

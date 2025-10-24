@@ -1,0 +1,340 @@
+"""
+Minimal Working OCR Fine-tuning System
+ระบบ Fine-tune OCR แบบ Command Line ที่ทำงานได้จริง
+
+วิธีใช้:
+    python train_minimal.py --dataset ./datasets/lao_ocr --epochs 3 --batch_size 4
+"""
+
+import argparse
+import sys
+import logging
+from pathlib import Path
+
+# เพิ่ม path
+sys.path.append('.')
+
+from src.utils import setup_logging
+from src.dataset_manager import DatasetManager
+from src.model_manager import ModelManager
+from src.training_manager import TrainingManager
+from src.lao_support import lao_support
+
+logger = logging.getLogger('OCR.MinimalTraining')
+
+
+def parse_args():
+    """Parse command line arguments"""
+    parser = argparse.ArgumentParser(description='Minimal OCR Fine-tuning System')
+    
+    # Dataset arguments
+    parser.add_argument('--dataset', type=str, required=True,
+                        help='Path to dataset folder')
+    parser.add_argument('--train_ratio', type=float, default=0.8,
+                        help='Training data ratio (default: 0.8)')
+    parser.add_argument('--val_ratio', type=float, default=0.1,
+                        help='Validation data ratio (default: 0.1)')
+    parser.add_argument('--test_ratio', type=float, default=0.1,
+                        help='Test data ratio (default: 0.1)')
+    
+    # Model arguments
+    parser.add_argument('--model', type=str, default='Qwen/Qwen2-VL-2B-Instruct',
+                        help='Model name from Hugging Face')
+    parser.add_argument('--use_lora', action='store_true', default=True,
+                        help='Use LoRA for fine-tuning (default: True)')
+    parser.add_argument('--lora_r', type=int, default=16,
+                        help='LoRA rank (default: 16)')
+    parser.add_argument('--lora_alpha', type=int, default=32,
+                        help='LoRA alpha (default: 32)')
+    
+    # Training arguments
+    parser.add_argument('--epochs', type=int, default=3,
+                        help='Number of training epochs (default: 3)')
+    parser.add_argument('--batch_size', type=int, default=4,
+                        help='Batch size (default: 4)')
+    parser.add_argument('--learning_rate', type=float, default=2e-4,
+                        help='Learning rate (default: 2e-4)')
+    parser.add_argument('--output_dir', type=str, default='./models/finetuned',
+                        help='Output directory for trained model')
+    
+    # Language arguments
+    parser.add_argument('--language', type=str, default='lao',
+                        choices=['lao', 'thai', 'mixed'],
+                        help='Target language (default: lao)')
+    parser.add_argument('--use_lao_prompt', action='store_true', default=True,
+                        help='Use Lao-specific prompt (default: True)')
+    
+    # Other arguments
+    parser.add_argument('--skip_validation', action='store_true',
+                        help='Skip dataset validation')
+    
+    return parser.parse_args()
+
+
+def main():
+    """Main training function"""
+    
+    # Setup logging
+    setup_logging()
+    
+    print("=" * 80)
+    print("Minimal OCR Fine-tuning System")
+    print("=" * 80)
+    print()
+    
+    # Parse arguments
+    args = parse_args()
+    
+    # ========================================
+    # Step 1: Load and validate dataset
+    # ========================================
+    print("Step 1: Loading dataset...")
+    print(f"Dataset path: {args.dataset}")
+    
+    dataset_manager = DatasetManager()
+    
+    try:
+        # โหลด dataset
+        dataset = dataset_manager.load_dataset(args.dataset)
+        print(f"✓ Loaded {len(dataset)} samples")
+        
+        # Validate dataset
+        if not args.skip_validation:
+            print("\nValidating dataset...")
+            validation_result = dataset_manager.validate_dataset(dataset)
+            
+            if validation_result['valid']:
+                print("✓ Dataset validation passed")
+                print(f"  - Valid pairs: {validation_result['valid_pairs']}")
+                print(f"  - Total size: {validation_result['total_size_gb']:.2f} GB")
+            else:
+                print("✗ Dataset validation failed")
+                print(f"  - Missing images: {len(validation_result['missing_images'])}")
+                print(f"  - Missing labels: {len(validation_result['missing_labels'])}")
+                
+                if not input("\nContinue anyway? (y/n): ").lower().startswith('y'):
+                    return
+        
+        # Validate Lao language support
+        if args.language == 'lao':
+            print("\nValidating Lao language support...")
+            lao_samples = 0
+            for sample in dataset[:min(10, len(dataset))]:
+                if lao_support.is_lao_text(sample['text']):
+                    lao_samples += 1
+            
+            lao_percentage = (lao_samples / min(10, len(dataset))) * 100
+            print(f"✓ Lao text detected: {lao_percentage:.0f}% of samples")
+            
+            if lao_percentage < 50:
+                print("⚠ Warning: Less than 50% of samples contain Lao text")
+                if not input("Continue anyway? (y/n): ").lower().startswith('y'):
+                    return
+        
+        # Split dataset
+        print("\nSplitting dataset...")
+        train_data, val_data, test_data = dataset_manager.split_dataset(
+            dataset,
+            train_ratio=args.train_ratio,
+            val_ratio=args.val_ratio,
+            test_ratio=args.test_ratio
+        )
+        print(f"✓ Train: {len(train_data)}, Val: {len(val_data)}, Test: {len(test_data)}")
+        
+    except Exception as e:
+        logger.error(f"Failed to load dataset: {e}")
+        print(f"\n✗ Error: {e}")
+        return
+    
+    # ========================================
+    # Step 2: Load model
+    # ========================================
+    print("\n" + "=" * 80)
+    print("Step 2: Loading model...")
+    print(f"Model: {args.model}")
+    
+    model_manager = ModelManager()
+    
+    try:
+        # ตรวจสอบว่ามีโมเดลในเครื่องหรือไม่
+        if model_manager.check_model_availability(args.model):
+            print("✓ Model found locally")
+        else:
+            print("Model not found locally, downloading...")
+            print("This may take a while...")
+        
+        # โหลดโมเดล
+        model, processor = model_manager.load_model(args.model)
+        print("✓ Model loaded successfully")
+        
+        # Apply LoRA if requested
+        if args.use_lora:
+            print("\nApplying LoRA configuration...")
+            try:
+                from peft import LoraConfig, get_peft_model
+                
+                lora_config = LoraConfig(
+                    r=args.lora_r,
+                    lora_alpha=args.lora_alpha,
+                    target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
+                    lora_dropout=0.05,
+                    bias="none",
+                    task_type="FEATURE_EXTRACTION"
+                )
+                
+                model = get_peft_model(model, lora_config)
+                model.print_trainable_parameters()
+                print("✓ LoRA applied successfully")
+                
+            except Exception as e:
+                logger.warning(f"Failed to apply LoRA: {e}")
+                print(f"⚠ Warning: LoRA not applied, using full fine-tuning")
+        
+        # แสดงข้อมูลโมเดล
+        model_info = model_manager.get_model_info(args.model)
+        print(f"  - Size: {model_info.size_gb:.2f} GB")
+        print(f"  - Architecture: {model_info.architecture}")
+        
+        # ประเมิน memory usage
+        estimated_memory = model_manager.estimate_memory_usage(args.model, args.batch_size)
+        print(f"  - Estimated GPU memory: {estimated_memory:.2f} GB")
+        
+    except Exception as e:
+        logger.error(f"Failed to load model: {e}")
+        print(f"\n✗ Error: {e}")
+        return
+    
+    # ========================================
+    # Step 3: Setup training
+    # ========================================
+    print("\n" + "=" * 80)
+    print("Step 3: Setting up training...")
+    
+    training_manager = TrainingManager()
+    
+    try:
+        # สร้าง config
+        config_dict = {
+            'model_name': args.model,
+            'dataset_path': args.dataset,
+            'output_dir': args.output_dir,
+            'learning_rate': args.learning_rate,
+            'batch_size': args.batch_size,
+            'num_epochs': args.epochs,
+        }
+        
+        config = training_manager.create_config_from_dict(config_dict)
+        print("✓ Training configuration created")
+        print(f"  - Learning rate: {config.learning_rate}")
+        print(f"  - Batch size: {config.batch_size}")
+        print(f"  - Epochs: {config.num_epochs}")
+        
+        # Setup trainer
+        print("\nPreparing trainer...")
+        trainer = training_manager.setup_training(
+            model=model,
+            processor=processor,
+            train_dataset=train_data,
+            eval_dataset=val_data
+        )
+        print("✓ Trainer ready")
+        
+    except Exception as e:
+        logger.error(f"Failed to setup training: {e}")
+        print(f"\n✗ Error: {e}")
+        return
+    
+    # ========================================
+    # Step 4: Start training
+    # ========================================
+    print("\n" + "=" * 80)
+    print("Step 4: Starting training...")
+    print("=" * 80)
+    
+    # ยืนยันก่อนเริ่ม training
+    print("\nTraining configuration:")
+    print(f"  - Dataset: {args.dataset}")
+    print(f"  - Model: {args.model}")
+    print(f"  - Epochs: {args.epochs}")
+    print(f"  - Batch size: {args.batch_size}")
+    print(f"  - Learning rate: {args.learning_rate}")
+    print(f"  - Output: {args.output_dir}")
+    print()
+    
+    if not input("Start training? (y/n): ").lower().startswith('y'):
+        print("Training cancelled.")
+        return
+    
+    try:
+        # เริ่ม training
+        print("\nTraining started...")
+        print("This may take a while. Check logs for progress.")
+        print()
+        
+        results = training_manager.start_training()
+        
+        print("\n" + "=" * 80)
+        print("Training completed!")
+        print("=" * 80)
+        print(f"  - Final loss: {results['train_loss']:.4f}")
+        print(f"  - Runtime: {results['train_runtime']:.2f} seconds")
+        print(f"  - Samples/second: {results['train_samples_per_second']:.2f}")
+        
+    except Exception as e:
+        logger.error(f"Training failed: {e}")
+        print(f"\n✗ Training failed: {e}")
+        return
+    
+    # ========================================
+    # Step 5: Save model
+    # ========================================
+    print("\n" + "=" * 80)
+    print("Step 5: Saving model...")
+    
+    try:
+        output_path = training_manager.save_model(model, processor)
+        print(f"✓ Model saved to: {output_path}")
+        
+    except Exception as e:
+        logger.error(f"Failed to save model: {e}")
+        print(f"\n✗ Error: {e}")
+        return
+    
+    # ========================================
+    # Step 6: Test inference (optional)
+    # ========================================
+    print("\n" + "=" * 80)
+    print("Step 6: Testing inference...")
+    
+    if len(test_data) > 0:
+        try:
+            # ทดสอบกับภาพแรกใน test set
+            test_sample = test_data[0]
+            print(f"Testing with: {test_sample['image_path']}")
+            
+            result = model_manager.test_inference(test_sample['image_path'])
+            print(f"\nPredicted text: {result}")
+            print(f"Ground truth: {test_sample['text']}")
+            
+        except Exception as e:
+            logger.error(f"Inference test failed: {e}")
+            print(f"\n✗ Inference test failed: {e}")
+    else:
+        print("No test data available for inference test")
+    
+    # ========================================
+    # Done!
+    # ========================================
+    print("\n" + "=" * 80)
+    print("All done! 🎉")
+    print("=" * 80)
+    print(f"\nYour fine-tuned model is saved at: {args.output_dir}")
+    print("\nNext steps:")
+    print("1. Test the model with more images")
+    print("2. Evaluate performance on test set")
+    print("3. Export model for production use")
+    print()
+
+
+if __name__ == "__main__":
+    main()

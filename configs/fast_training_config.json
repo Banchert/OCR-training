@@ -1,0 +1,17 @@
+{
+  "model_name": "Qwen/Qwen2-VL-2B-Instruct",
+  "learning_rate": 2e-05,
+  "batch_size": 1,
+  "gradient_accumulation_steps": 64,
+  "num_epochs": 1,
+  "max_seq_length": 512,
+  "num_workers": 4,
+  "use_compile": true,
+  "cache_images": true,
+  "gradient_checkpointing": false,
+  "eval_steps": 2000,
+  "save_steps": 1000,
+  "warmup_steps": 0,
+  "lr_scheduler_type": "constant",
+  "description": "Optimized config for maximum speed on RTX 4090D - 2-3x faster than default"
+}

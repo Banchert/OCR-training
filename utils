@@ -1,0 +1,392 @@
+"""
+🔍 Check System Status
+ตรวจสอบสถานะระบบและโมเดลทั้งหมด
+"""
+
+import os
+import sys
+from pathlib import Path
+import torch
+from dotenv import load_dotenv
+import shutil
+
+load_dotenv()
+
+def print_header(title):
+    """พิมพ์หัวข้อ"""
+    print()
+    print("=" * 80)
+    print(f"  {title}")
+    print("=" * 80)
+    print()
+
+def format_size(bytes):
+    """แปลงขนาดเป็น GB"""
+    return bytes / (1024**3)
+
+def check_python():
+    """ตรวจสอบ Python"""
+    print_header("🐍 Python Environment")
+    
+    version = sys.version_info
+    print(f"✅ Python Version: {version.major}.{version.minor}.{version.micro}")
+    print(f"   Path: {sys.executable}")
+    print()
+
+def check_gpu():
+    """ตรวจสอบ GPU"""
+    print_header("🎮 GPU Information")
+    
+    if torch.cuda.is_available():
+        gpu_count = torch.cuda.device_count()
+        print(f"✅ CUDA Available: Yes")
+        print(f"✅ CUDA Version: {torch.version.cuda}")
+        print(f"✅ GPU Count: {gpu_count}")
+        print()
+        
+        for i in range(gpu_count):
+            props = torch.cuda.get_device_properties(i)
+            print(f"GPU {i}: {torch.cuda.get_device_name(i)}")
+            print(f"   Total Memory: {props.total_memory / (1024**3):.1f} GB")
+            print(f"   Compute Capability: {props.major}.{props.minor}")
+            
+            # แสดง memory ที่ใช้
+            allocated = torch.cuda.memory_allocated(i) / (1024**3)
+            reserved = torch.cuda.memory_reserved(i) / (1024**3)
+            print(f"   Allocated: {allocated:.2f} GB")
+            print(f"   Reserved: {reserved:.2f} GB")
+            print()
+    else:
+        print("❌ CUDA Not Available")
+        print("   โปรแกรมจะใช้ CPU (ช้ามาก)")
+        print()
+        print("💡 วิธีแก้ไข:")
+        print("   1. ติดตั้ง NVIDIA drivers")
+        print("   2. ติดตั้ง CUDA toolkit")
+        print("   3. ติดตั้ง PyTorch with CUDA:")
+        print("      pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118")
+        print()
+
+def check_disk_space():
+    """ตรวจสอบพื้นที่ดิสก์"""
+    print_header("💾 Disk Space")
+    
+    total, used, free = shutil.disk_usage(".")
+    
+    print(f"Total: {format_size(total):.1f} GB")
+    print(f"Used:  {format_size(used):.1f} GB")
+    print(f"Free:  {format_size(free):.1f} GB")
+    print()
+    
+    if free < 15 * (1024**3):
+        print("⚠️  คำเตือน: พื้นที่ว่างน้อยกว่า 15 GB")
+        print("   แนะนำให้มีพื้นที่อย่างน้อย 15 GB สำหรับ fine-tuning")
+    else:
+        print("✅ พื้นที่เพียงพอ")
+    print()
+
+def check_dependencies():
+    """ตรวจสอบ dependencies"""
+    print_header("📦 Dependencies")
+    
+    packages = {
+        'torch': 'PyTorch',
+        'transformers': 'Transformers',
+        'peft': 'PEFT (LoRA)',
+        'bitsandbytes': 'BitsAndBytes (Quantization)',
+        'gradio': 'Gradio (UI)',
+        'pillow': 'Pillow (Image)',
+        'numpy': 'NumPy',
+        'tqdm': 'TQDM (Progress)',
+        'huggingface_hub': 'HuggingFace Hub',
+        'accelerate': 'Accelerate',
+        'datasets': 'Datasets',
+        'albumentations': 'Albumentations (Augmentation)',
+        'python-dotenv': 'Python-dotenv'
+    }
+    
+    installed = []
+    missing = []
+    
+    for package, name in packages.items():
+        try:
+            if package == 'python-dotenv':
+                import dotenv
+                version = getattr(dotenv, '__version__', 'installed')
+            else:
+                module = __import__(package)
+                version = getattr(module, '__version__', 'installed')
+            
+            print(f"✅ {name:<30} {version}")
+            installed.append(package)
+        except (ImportError, AttributeError):
+            print(f"❌ {name:<30} Not installed")
+            missing.append(package)
+    
+    print()
+    
+    if missing:
+        print("⚠️  Missing packages:")
+        for package in missing:
+            print(f"   - {package}")
+        print()
+        print("💡 ติดตั้ง:")
+        print(f"   pip install {' '.join(missing)}")
+        print()
+    else:
+        print("✅ All dependencies installed")
+        print()
+
+def check_models():
+    """ตรวจสอบโมเดล"""
+    print_header("📦 Models")
+    
+    models_dir = Path("./models")
+    
+    if not models_dir.exists():
+        print("❌ โฟลเดอร์ models/ ไม่พบ")
+        print()
+        return
+    
+    # Base Models
+    print("1️⃣  Base Models:")
+    print()
+    
+    base_dir = models_dir / "base_models"
+    if base_dir.exists():
+        models = [d for d in base_dir.iterdir() if d.is_dir() and d.name not in ['__pycache__', '.git']]
+        
+        if models:
+            for model_path in sorted(models):
+                files = list(model_path.rglob('*'))
+                file_count = len([f for f in files if f.is_file()])
+                
+                if file_count > 0:
+                    total_size = sum(f.stat().st_size for f in files if f.is_file())
+                    print(f"   ✅ {model_path.name}")
+                    print(f"      Files: {file_count}")
+                    print(f"      Size: {format_size(total_size):.2f} GB")
+                    print()
+                else:
+                    print(f"   ⚠️  {model_path.name} - โฟลเดอร์ว่าง")
+                    print()
+        else:
+            print("   ❌ ไม่พบโมเดล")
+            print("   💡 ดาวน์โหลด: python download_and_setup_model.py")
+            print()
+    else:
+        print("   ❌ โฟลเดอร์ base_models/ ไม่พบ")
+        print("   💡 สร้าง: python setup_models.py")
+        print()
+    
+    # LoRA Adapters
+    print("2️⃣  LoRA Adapters:")
+    print()
+    
+    lora_dir = models_dir / "lora_adapters"
+    if lora_dir.exists():
+        adapters = [d for d in lora_dir.iterdir() if d.is_dir() and d.name not in ['__pycache__', '.git']]
+        
+        if adapters:
+            for adapter_path in sorted(adapters):
+                files = list(adapter_path.rglob('*'))
+                file_count = len([f for f in files if f.is_file()])
+                
+                if file_count > 0:
+                    print(f"   ✅ {adapter_path.name}")
+                    print(f"      Files: {file_count}")
+                    
+                    # ตรวจสอบว่ามี adapter_config.json หรือไม่
+                    config_file = adapter_path / "adapter_config.json"
+                    if config_file.exists():
+                        print(f"      Config: ✅")
+                    print()
+                else:
+                    print(f"   ⚠️  {adapter_path.name} - โฟลเดอร์ว่าง")
+                    print()
+        else:
+            print("   ❌ ยังไม่มี LoRA adapter")
+            print("   💡 Fine-tune: python train_minimal.py --dataset ./datasets/sample_lao")
+            print()
+    else:
+        print("   ❌ โฟลเดอร์ lora_adapters/ ไม่พบ")
+        print()
+    
+    # Checkpoints
+    print("3️⃣  Training Checkpoints:")
+    print()
+    
+    checkpoint_dir = models_dir / "checkpoints"
+    if checkpoint_dir.exists():
+        experiments = [d for d in checkpoint_dir.iterdir() if d.is_dir()]
+        
+        if experiments:
+            for exp_path in sorted(experiments, reverse=True)[:5]:  # แสดง 5 ล่าสุด
+                checkpoints = [d for d in exp_path.iterdir() if d.is_dir() and d.name.startswith('checkpoint')]
+                print(f"   📊 {exp_path.name}")
+                print(f"      Checkpoints: {len(checkpoints)}")
+                print()
+        else:
+            print("   ❌ ยังไม่มี checkpoint")
+            print()
+    else:
+        print("   ❌ โฟลเดอร์ checkpoints/ ไม่พบ")
+        print()
+
+def check_datasets():
+    """ตรวจสอบ datasets"""
+    print_header("📁 Datasets")
+    
+    datasets_dir = Path("./datasets")
+    
+    if not datasets_dir.exists():
+        print("❌ โฟลเดอร์ datasets/ ไม่พบ")
+        print()
+        return
+    
+    datasets = [d for d in datasets_dir.iterdir() if d.is_dir() and d.name not in ['__pycache__', '.git']]
+    
+    if datasets:
+        for dataset_path in sorted(datasets):
+            print(f"📂 {dataset_path.name}")
+            
+            # ตรวจสอบโครงสร้าง
+            images_dir = dataset_path / "images"
+            labels_dir = dataset_path / "labels"
+            
+            if images_dir.exists() and labels_dir.exists():
+                image_files = list(images_dir.glob('*.png')) + list(images_dir.glob('*.jpg'))
+                label_files = list(labels_dir.glob('*.txt'))
+                
+                print(f"   Images: {len(image_files)}")
+                print(f"   Labels: {len(label_files)}")
+                
+                if len(image_files) == len(label_files):
+                    print(f"   Status: ✅ Complete")
+                else:
+                    print(f"   Status: ⚠️  Mismatch")
+            else:
+                # ตรวจสอบแบบ flat structure
+                image_files = list(dataset_path.glob('*.png')) + list(dataset_path.glob('*.jpg'))
+                label_files = list(dataset_path.glob('*.txt'))
+                
+                if image_files and label_files:
+                    print(f"   Images: {len(image_files)}")
+                    print(f"   Labels: {len(label_files)}")
+                    print(f"   Structure: Flat")
+                else:
+                    print(f"   Status: ⚠️  Empty or invalid structure")
+            
+            print()
+    else:
+        print("❌ ไม่พบ dataset")
+        print("💡 สร้าง: python create_sample_dataset.py --num_samples 50")
+        print()
+
+def check_config():
+    """ตรวจสอบ configuration"""
+    print_header("⚙️  Configuration")
+    
+    # ตรวจสอบ .env
+    env_file = Path(".env")
+    if env_file.exists():
+        print("✅ .env file: พบ")
+        
+        # ตรวจสอบ HF_TOKEN
+        hf_token = os.getenv('HF_TOKEN')
+        if hf_token and hf_token != 'your_huggingface_token_here':
+            print("✅ HF_TOKEN: ตั้งค่าแล้ว")
+        else:
+            print("⚠️  HF_TOKEN: ยังไม่ตั้งค่า")
+            print("   💡 บางโมเดลอาจต้องการ token")
+        
+        # ตรวจสอบ WANDB
+        wandb_key = os.getenv('WANDB_API_KEY')
+        if wandb_key and wandb_key != 'your_wandb_key_here':
+            print("✅ WANDB_API_KEY: ตั้งค่าแล้ว")
+        else:
+            print("⚠️  WANDB_API_KEY: ยังไม่ตั้งค่า (optional)")
+    else:
+        print("⚠️  .env file: ไม่พบ")
+        print("   💡 สร้าง: copy .env.example .env")
+    
+    print()
+    
+    # ตรวจสอบ configs/
+    configs_dir = Path("./configs")
+    if configs_dir.exists():
+        configs = list(configs_dir.glob('*.yaml')) + list(configs_dir.glob('*.yml'))
+        print(f"✅ Config files: {len(configs)} files")
+    else:
+        print("⚠️  configs/ directory: ไม่พบ")
+    
+    print()
+
+def print_summary():
+    """แสดงสรุป"""
+    print_header("📊 Summary")
+    
+    # ตรวจสอบสถานะโดยรวม
+    issues = []
+    
+    # GPU
+    if not torch.cuda.is_available():
+        issues.append("❌ GPU: ไม่พบ CUDA")
+    
+    # Models
+    models_dir = Path("./models/base_models")
+    if models_dir.exists():
+        models = [d for d in models_dir.iterdir() if d.is_dir()]
+        has_model = any(any(m.iterdir()) for m in models)
+        if not has_model:
+            issues.append("❌ Models: ยังไม่ดาวน์โหลดโมเดล")
+    else:
+        issues.append("❌ Models: โฟลเดอร์ไม่พบ")
+    
+    # Datasets
+    datasets_dir = Path("./datasets")
+    if datasets_dir.exists():
+        datasets = [d for d in datasets_dir.iterdir() if d.is_dir()]
+        if not datasets:
+            issues.append("⚠️  Datasets: ยังไม่มี dataset")
+    
+    if issues:
+        print("⚠️  พบปัญหา:")
+        for issue in issues:
+            print(f"   {issue}")
+        print()
+        print("💡 แนะนำ:")
+        print("   1. ดาวน์โหลดโมเดล: python download_and_setup_model.py")
+        print("   2. สร้าง dataset: python create_sample_dataset.py")
+        print("   3. ตั้งค่า .env: copy .env.example .env")
+        print()
+    else:
+        print("✅ ระบบพร้อมใช้งาน!")
+        print()
+        print("📝 ขั้นตอนถัดไป:")
+        print("   1. Fine-tune: python train_minimal.py --dataset ./datasets/sample_lao")
+        print("   2. ทดสอบ: python app.py")
+        print()
+
+def main():
+    """Main function"""
+    
+    print()
+    print("=" * 80)
+    print("  🔍 OCR Fine-tuning - System Status Check")
+    print("=" * 80)
+    
+    check_python()
+    check_gpu()
+    check_disk_space()
+    check_dependencies()
+    check_models()
+    check_datasets()
+    check_config()
+    print_summary()
+    
+    print("=" * 80)
+    print()
+
+if __name__ == "__main__":
+    main()
