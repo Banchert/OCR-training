@@ -1,7 +1,7 @@
 """
-OCR Fine-tuning
-Core modules for dataset management, model training, and evaluation
+DeepSeek-OCR Fine-Tuning System
+A comprehensive system for fine-tuning OCR models (DeepSeek-OCR and Qwen-VL)
+for Thai/Lao scripts and decorative text.
 """
 
-__version__ = "1.0.0"
-__author__ = "OCR Team"
+__version__ = "0.1.0"

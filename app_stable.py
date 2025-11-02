@@ -14,6 +14,8 @@ warnings.filterwarnings("ignore", category=UserWarning)
 import os
 os.environ['PYTHONWARNINGS'] = 'ignore::FutureWarning'
 os.environ['GRADIO_ANALYTICS_ENABLED'] = 'False'
+os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'  # Suppress TensorFlow warnings
+os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # Disable oneDNN warnings
 
 import sys
 import time
@@ -36,6 +38,7 @@ from src.utils import (
 )
 from src.dataset_manager import DatasetManager
 from src.model_manager import ModelManager
+from src.model_registry import ModelRegistry
 from src.training_manager import TrainingManager
 from src.test_manager import TestManager
 from src.gpu_monitor import GPUMonitor
@@ -44,6 +47,7 @@ from src.resume_manager import ResumeManager
 # Initialize managers
 dataset_manager = DatasetManager()
 model_manager = ModelManager()
+model_registry = ModelRegistry()
 training_manager = TrainingManager()
 test_manager = TestManager()
 gpu_monitor = GPUMonitor()
@@ -180,7 +184,14 @@ class OptimizedVisionCollator:
     
     def __init__(self, processor):
         self.processor = processor
-        self.tokenizer = processor.tokenizer
+        # Handle different processor types
+        if hasattr(processor, 'tokenizer'):
+            self.tokenizer = processor.tokenizer
+        elif hasattr(processor, '_tokenizer'):
+            self.tokenizer = processor._tokenizer
+        else:
+            # Fallback: processor itself might be the tokenizer
+            self.tokenizer = processor
     
     def __call__(self, batch):
         try:
@@ -719,17 +730,24 @@ def create_gradio_app():
                 
                 with gr.Row():
                     with gr.Column():
+                        # Get available models from registry
+                        available_models = model_registry.get_model_choices_for_ui()
+                        model_choices = [f"{choice[0]} ({choice[1]})" for choice in available_models]  # Display name + ID
+                        model_choices.extend([
+                            "--- Custom Models ---",
+                            "Fine-tuned Model (Trained)",
+                            "Custom Path..."
+                        ])
+                        
                         model_dropdown = gr.Dropdown(
-                            choices=[
-                                "Qwen/Qwen2-VL-2B-Instruct",
-                                "--- Custom Models ---",
-                                "Fine-tuned Model (Trained)",
-                                "Custom Path..."
-                            ],
-                            value="Qwen/Qwen2-VL-2B-Instruct",
+                            choices=model_choices,
+                            value=model_choices[0] if model_choices else "Qwen/Qwen2-VL-2B-Instruct",
                             label="Base Model",
-                            allow_custom_value=True
+                            allow_custom_value=True,
+                            info="Qwen2-VL-2B-Instruct - Vision-language model for OCR fine-tuning"
                         )
+                        
+                        refresh_models_btn = gr.Button("🔄 Refresh Models", size="sm")
                         
                         with gr.Row(visible=False) as custom_model_row:
                             custom_model_path = gr.Textbox(
@@ -919,7 +937,40 @@ Image Caching: {'Enabled' if cache_imgs else 'Disabled'}
                         logger.error(f"Browse dataset error: {e}")
                         return "❌ Error: ไม่สามารถเปิด file dialog ได้"
                 
+                # Helper function to extract model ID from display name
+                def extract_model_id(display_name):
+                    """Extract model ID from display name"""
+                    if "(" in display_name and display_name.endswith(")"):
+                        # Extract from format: "Display Name (model-id)"
+                        parts = display_name.split("(")
+                        if len(parts) >= 2:
+                            model_id = parts[-1].rstrip(")")
+                            # Check if it's a valid model ID format
+                            if "/" in model_id:
+                                return model_id
+                    return display_name  # Return as-is if can't extract
+                
+                # Refresh models handler
+                def refresh_models_handler():
+                    """Refresh available models"""
+                    try:
+                        available_models = model_registry.get_model_choices_for_ui()
+                        model_choices = [f"{choice[0]} ({choice[1]})" for choice in available_models]
+                        model_choices.extend([
+                            "--- Custom Models ---",
+                            "Fine-tuned Model (Trained)",
+                            "Custom Path..."
+                        ])
+                        return gr.Dropdown(choices=model_choices, value=model_choices[0] if model_choices else None)
+                    except Exception as e:
+                        return gr.Dropdown(choices=["Qwen/Qwen2-VL-2B-Instruct"], value="Qwen/Qwen2-VL-2B-Instruct")
+                
                 # Connect events
+                refresh_models_btn.click(
+                    fn=refresh_models_handler,
+                    outputs=[model_dropdown]
+                )
+                
                 model_dropdown.change(
                     fn=model_dropdown_change,
                     inputs=[model_dropdown],
@@ -1146,6 +1197,10 @@ Image Caching: {'Enabled' if cache_imgs else 'Disabled'}
                     global training_state
                     
                     try:
+                        # Extract actual model ID from display name
+                        actual_model_name = extract_model_id(model_name)
+                        logger.info(f"Model selected: {model_name} -> {actual_model_name}")
+                        model_name = actual_model_name
                         # Check for pending training and auto-load
                         resume_info = resume_manager.get_resume_info()
                         if resume_info.get('has_pending'):
@@ -1211,7 +1266,7 @@ Image Caching: {'Enabled' if cache_imgs else 'Disabled'}
                                             'num_epochs': resume_config.get('num_epochs', 3),
                                             'max_seq_length': 512,
                                             'num_workers': optimal_workers,  # Use all CPU cores
-                                            'use_compile': True,  # PyTorch 2.0 compile
+                                            'use_compile': False,  # Disabled (requires Triton)
                                             'cache_images': True,  # Cache for speed
                                             'fp16': True,  # Mixed precision
                                             'dataloader_pin_memory': True,
@@ -1265,10 +1320,11 @@ Image Caching: {'Enabled' if cache_imgs else 'Disabled'}
                         else:
                             # Use base model
                             model_path = f"./models/base_models/{model_name.replace('/', '_')}"
+                            
                             if not Path(model_path).exists():
                                 return {
                                     status_display: f"❌ Base model not found: {model_path}",
-                                    log_display: "Please download model first",
+                                    log_display: "Please download model first or use Model Registry",
                                     alert_display: '<div class="notification-error">❌ Base model not found</div>'
                                 }
                         
@@ -1295,7 +1351,7 @@ Image Caching: {'Enabled' if cache_imgs else 'Disabled'}
                             training_state.active = True
                             
                             try:
-                                from transformers import Qwen2VLForConditionalGeneration, AutoProcessor
+                                from transformers import AutoProcessor, AutoModelForCausalLM, AutoModelForVision2Seq
                                 from transformers import TrainingArguments, Trainer
                                 
                                 # GPU optimizations
@@ -1304,14 +1360,16 @@ Image Caching: {'Enabled' if cache_imgs else 'Disabled'}
                                 torch.backends.cudnn.benchmark = True
                                 torch.set_float32_matmul_precision('high')
                                 
-                                # Load model
+                                # Load model - detect model type
                                 processor = AutoProcessor.from_pretrained(model_path, trust_remote_code=True)
-                                model = Qwen2VLForConditionalGeneration.from_pretrained(
+                                
+                                # Load Qwen2-VL model
+                                logger.info("Loading Qwen2-VL model...")
+                                model = AutoModelForVision2Seq.from_pretrained(
                                     model_path,
-                                    dtype=torch.bfloat16,
+                                    torch_dtype=torch.bfloat16,
                                     device_map="auto",
                                     trust_remote_code=True,
-                                    use_cache=False,
                                 )
                                 
                                 # Create datasets
@@ -1372,13 +1430,18 @@ Image Caching: {'Enabled' if cache_imgs else 'Disabled'}
                                     ddp_find_unused_parameters=False,
                                 )
                                 
-                                # Apply torch.compile if enabled
+                                # Apply torch.compile if enabled (disabled by default due to Triton requirement)
                                 if config.get('use_compile', False):
                                     try:
-                                        compile_mode = config.get('compile_mode', 'reduce-overhead')
-                                        logger.info(f"Compiling model with mode: {compile_mode}")
-                                        model = torch.compile(model, mode=compile_mode)
-                                        logger.info("Model compiled successfully")
+                                        # Check if triton is available
+                                        try:
+                                            import triton
+                                            compile_mode = config.get('compile_mode', 'reduce-overhead')
+                                            logger.info(f"Compiling model with mode: {compile_mode}")
+                                            model = torch.compile(model, mode=compile_mode)
+                                            logger.info("Model compiled successfully")
+                                        except ImportError:
+                                            logger.warning("Triton not available, skipping torch.compile. Install with: pip install triton")
                                     except Exception as e:
                                         logger.warning(f"torch.compile failed: {e}, continuing without compilation")
                                 
@@ -1862,7 +1925,7 @@ python cleanup_checkpoints.py ./models/lora_adapters/{experiment_name} --delete
                         
                         logger.info(f"Starting OCR test with image: {image_path}")
                         
-                        from transformers import Qwen2VLForConditionalGeneration, AutoProcessor
+                        from transformers import AutoProcessor, AutoModelForCausalLM, AutoModelForVision2Seq
                         from PIL import Image
                         
                         # Determine model path
@@ -1882,9 +1945,11 @@ python cleanup_checkpoints.py ./models/lora_adapters/{experiment_name} --delete
                         processor = AutoProcessor.from_pretrained(model_path, trust_remote_code=True)
                         
                         logger.info("Loading model...")
-                        model = Qwen2VLForConditionalGeneration.from_pretrained(
+                        
+                        # Load Qwen2-VL model
+                        model = AutoModelForVision2Seq.from_pretrained(
                             model_path,
-                            dtype=torch.bfloat16,  # Changed to BF16 for stability
+                            torch_dtype=torch.bfloat16,
                             device_map="auto",
                             trust_remote_code=True,
                         )

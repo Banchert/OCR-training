@@ -11,6 +11,12 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 import json
+import sys
+sys.path.append('.')
+# from enhanced_training_dataset import create_enhanced_qwen_datasets
+# from deepseek_ocr_dataset import create_deepseek_ocr_datasets
+# from deepseek_lao_dataset import create_deepseek_lao_datasets
+from custom_data_collator import create_qwen2vl_data_collator
 
 logger = logging.getLogger('OCR.TrainingManager')
 
@@ -165,20 +171,57 @@ class TrainingManager:
                 eval_strategy="steps",  # เปลี่ยนจาก evaluation_strategy
                 save_strategy="steps",
                 load_best_model_at_end=True,
-                fp16=self.config.fp16,
-                gradient_checkpointing=self.config.gradient_checkpointing,
+                fp16=False,  # Disable FP16 for stability
+                gradient_checkpointing=False,  # Disable gradient checkpointing
                 report_to="none",  # ไม่ส่งไป wandb
                 remove_unused_columns=False,
                 dataloader_pin_memory=False,
             )
             
+            # Check if this is DeepSeek-OCR model
+            model_name = getattr(self.config, 'model_name', '')
+            if 'deepseek' in model_name.lower() and 'ocr' in model_name.lower():
+                # Convert to DeepSeek-OCR Lao dataset format (optimized)
+                logger.info("Converting datasets to DeepSeek-OCR Lao format with 2D optical mapping...")
+                
+                # DeepSeek-OCR specific settings
+                compression_mode = 'balanced'  # 15x compression, ~80% accuracy
+                max_vision_tokens = 400       # Efficient token usage
+                
+                # Use batch size to determine compression strategy
+                if self.config.batch_size == 1:
+                    compression_mode = 'high_accuracy'  # 10x compression, 97% accuracy
+                    max_vision_tokens = 800
+                elif self.config.batch_size >= 4:
+                    compression_mode = 'high_compression'  # 20x compression, 60% accuracy
+                    max_vision_tokens = 100
+                
+                logger.info(f"DeepSeek-OCR settings: {compression_mode} mode, {max_vision_tokens} tokens")
+                
+                qwen_train_dataset, qwen_eval_dataset = create_deepseek_lao_datasets(
+                    train_dataset, eval_dataset, processor, 
+                    compression_mode=compression_mode,
+                    max_vision_tokens=max_vision_tokens,
+                    use_metadata=True
+                )
+            else:
+                # Convert to enhanced Qwen2-VL dataset format with metadata support
+                logger.info("Converting datasets to enhanced Qwen2-VL format with metadata...")
+                qwen_train_dataset, qwen_eval_dataset = create_enhanced_qwen_datasets(
+                    train_dataset, eval_dataset, processor, use_metadata=True
+                )
+            
+            # Create custom data collator
+            data_collator = create_qwen2vl_data_collator(processor)
+            
             # สร้าง Trainer
             self.trainer = Trainer(
                 model=model,
                 args=training_args,
-                train_dataset=train_dataset,
-                eval_dataset=eval_dataset,
+                train_dataset=qwen_train_dataset,
+                eval_dataset=qwen_eval_dataset,
                 processing_class=processor,
+                data_collator=data_collator,
             )
             
             # เก็บ checkpoint path สำหรับ resume

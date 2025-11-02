@@ -56,7 +56,7 @@ class ModelManager:
         ดาวน์โหลดโมเดลจาก Hugging Face
         
         Args:
-            model_name: ชื่อโมเดล เช่น "Qwen/Qwen2-VL-2B-Instruct"
+            model_name: ชื่อโมเดล เช่น "Qwen/Qwen2.5-VL-2B-Instruct"
             
         Returns:
             path ของโมเดลที่ดาวน์โหลด
@@ -74,7 +74,7 @@ class ModelManager:
             logger.info("Downloading model...")
             model = AutoModelForVision2Seq.from_pretrained(
                 model_name,
-                torch_dtype=torch.float16,
+                torch_dtype=torch.float32,
                 device_map="auto"
             )
             
@@ -93,6 +93,49 @@ class ModelManager:
             logger.error(f"Failed to download model: {e}")
             raise
     
+    def _load_deepseek_ocr(self, model_name: str) -> Tuple[object, object]:
+        """
+        Load DeepSeek-OCR model (special handling)
+        
+        Args:
+            model_name: ชื่อโมเดล DeepSeek-OCR
+            
+        Returns:
+            Tuple ของ (model, processor)
+        """
+        logger.info(f"Loading DeepSeek-OCR model: {model_name}")
+        
+        try:
+            from transformers import AutoProcessor, AutoModelForCausalLM
+            
+            # DeepSeek-OCR ใช้ AutoModelForCausalLM แทน AutoModelForVision2Seq
+            logger.info("Loading DeepSeek-OCR processor...")
+            processor = AutoProcessor.from_pretrained(model_name, trust_remote_code=True)
+            
+            logger.info("Loading DeepSeek-OCR model...")
+            model = AutoModelForCausalLM.from_pretrained(
+                model_name,
+                torch_dtype=torch.float32,
+                device_map="auto",
+                trust_remote_code=True
+            )
+            
+            # GPU memory info
+            if torch.cuda.is_available():
+                memory_used = torch.cuda.memory_allocated() / 1024**3
+                logger.info(f"GPU Memory used: {memory_used:.2f} GB")
+            
+            logger.info("DeepSeek-OCR model loaded successfully!")
+            
+            self.current_model = model
+            self.current_processor = processor
+            
+            return model, processor
+            
+        except Exception as e:
+            logger.error(f"Failed to load DeepSeek-OCR model: {e}")
+            raise
+
     def load_model(self, model_name: str) -> Tuple[object, object]:
         """
         โหลดโมเดลเข้า memory
@@ -104,6 +147,10 @@ class ModelManager:
             Tuple ของ (model, processor)
         """
         logger.info(f"Loading model: {model_name}")
+        
+        # Check if this is DeepSeek-OCR model
+        if 'deepseek' in model_name.lower() and 'ocr' in model_name.lower():
+            return self._load_deepseek_ocr(model_name)
         
         try:
             from transformers import AutoProcessor, AutoModelForVision2Seq
@@ -122,7 +169,7 @@ class ModelManager:
             logger.info("Loading model...")
             model = AutoModelForVision2Seq.from_pretrained(
                 local_path,
-                torch_dtype=torch.float16,
+                torch_dtype=torch.float32,
                 device_map="auto"
             )
             
@@ -180,7 +227,7 @@ class ModelManager:
         Returns:
             ประมาณการ memory ใน GB
         """
-        # ประมาณการสำหรับ Qwen2-VL-2B
+        # ประมาณการสำหรับ Qwen2.5-VL-2B
         base_memory = 8.0  # GB สำหรับโมเดล
         batch_memory = batch_size * 0.5  # GB ต่อ batch
         optimizer_memory = 4.0  # GB สำหรับ optimizer
@@ -250,7 +297,7 @@ if __name__ == "__main__":
     manager = ModelManager()
     
     # ทดสอบการตรวจสอบโมเดล
-    model_name = "Qwen/Qwen2-VL-2B-Instruct"
+    model_name = "Qwen/Qwen2.5-VL-2B-Instruct"
     print(f"Model available: {manager.check_model_availability(model_name)}")
     
     # ทดสอบการประเมิน memory

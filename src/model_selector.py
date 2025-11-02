@@ -42,27 +42,11 @@ class ModelSelector:
         base_models = [
             {
                 'id': 'Qwen/Qwen2-VL-2B-Instruct',
-                'name': 'Qwen2-VL-2B (แนะนำ)',
-                'description': 'โมเดล Vision-Language ขนาด 2B parameters',
+                'name': 'Qwen2-VL-2B-Instruct',
+                'description': 'Vision-Language model for OCR fine-tuning',
                 'size': '~4GB',
                 'type': 'base',
                 'recommended': True
-            },
-            {
-                'id': 'Qwen/Qwen2-VL-7B-Instruct',
-                'name': 'Qwen2-VL-7B',
-                'description': 'โมเดล Vision-Language ขนาด 7B parameters (ต้องการ VRAM มาก)',
-                'size': '~14GB',
-                'type': 'base',
-                'recommended': False
-            },
-            {
-                'id': 'scb10x/typhoon-v1.5-instruct',
-                'name': 'Typhoon v1.5',
-                'description': 'โมเดลภาษาไทย (ไม่รองรับ Vision)',
-                'size': '~8GB',
-                'type': 'base',
-                'recommended': False
             }
         ]
         

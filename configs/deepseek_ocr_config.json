@@ -1,0 +1,43 @@
+{
+  "model_info": {
+    "name": "deepseek-ai/DeepSeek-OCR",
+    "type": "multimodal_llm",
+    "architecture": "DeepSeek-V2 + Vision Encoder",
+    "size": "~7B parameters",
+    "specialization": "OCR and Document Understanding"
+  },
+  "training_config": {
+    "recommended_batch_size": 1,
+    "recommended_learning_rate": 1e-05,
+    "max_sequence_length": 2048,
+    "gradient_checkpointing": true,
+    "fp16": false,
+    "lora_config": {
+      "r": 8,
+      "alpha": 16,
+      "target_modules": [
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj"
+      ],
+      "dropout": 0.05
+    }
+  },
+  "requirements": {
+    "transformers": ">=4.36.0",
+    "torch": ">=2.0.0",
+    "addict": ">=2.4.0",
+    "easydict": ">=1.13",
+    "flash_attn": ">=2.0.0"
+  },
+  "notes": [
+    "DeepSeek-OCR requires newer transformers version",
+    "May need flash-attention for optimal performance",
+    "Recommended for production OCR tasks",
+    "Better multilingual support than Qwen2-VL"
+  ]
+}
